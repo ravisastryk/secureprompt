@@ -50,10 +50,12 @@ semantic:
   # again or you proxy through a corporate gateway.
   # api_base: "https://router.huggingface.co/hf-inference/models"
 
-  # Rules scores in this band trigger the semantic layer. Below low → ALLOW
-  # fast (skip semantic). Above high → BLOCK fast (already decisive).
+  # Rules scores in this band trigger the semantic layer. Above high → BLOCK
+  # fast (already decisive). low: 0 includes prompts the rules found nothing
+  # in, so the models can catch what the rules miss. Those prompts are sent to
+  # the HF API. Set low: 0.1 to skip them (faster, but misses go uncaught).
   escalation_band:
-    low:  0.1
+    low:  0.0
     high: 0.8
 
   # Semantic layer's contribution to the final fused score (0.6 = 60%).

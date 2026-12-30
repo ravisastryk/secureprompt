@@ -6,8 +6,8 @@
 //
 // Architecture:
 //
-//	Rules layer (always, <10ms)               → fast-path ALLOW/BLOCK
-//	Semantic layer (borderline only, +50–300) → escalation for novel attacks
+//	Rules layer (always, <10ms)                     → fast-path BLOCK
+//	Semantic layer (unless rules decisive, +50–300) → escalation for novel attacks
 //
 // The semantic layer is entirely config-driven via secureprompt.yaml and
 // degrades gracefully to rules-only if HF API is unavailable or unconfigured.
@@ -33,10 +33,12 @@ type Config struct {
 	APIBase string `yaml:"api_base"`
 
 	// EscalationBand defines the rules-score range where the semantic layer
-	// fires. Scores below Low → rules ALLOW (skip semantic). Scores above
-	// High → rules BLOCK (skip semantic). Only the middle band escalates.
+	// fires. The default Low of 0 includes prompts on which the rules found
+	// nothing, which is how the layer catches what the rules miss. Raise Low
+	// to 0.1 to skip those prompts, saving the HF call but giving up that
+	// coverage. Scores above High are already decisive and skip semantic.
 	EscalationBand struct {
-		Low  float64 `yaml:"low"`  // default 0.1
+		Low  float64 `yaml:"low"`  // default 0
 		High float64 `yaml:"high"` // default 0.8
 	} `yaml:"escalation_band"`
 
@@ -132,7 +134,7 @@ var DefaultModels = map[string][]ModelConfig{
 
 // Finding is a single semantic detection from one model.
 //
-// Start/End mark a character span in the scanned content and are populated
+// Start/End mark a byte span in the scanned content and are populated
 // only by token-classification findings (PII entity spans). Text-
 // classification findings emit them as zero. The scanner uses these spans to
 // drive safe_rewrite redaction in response mode.
@@ -166,9 +168,6 @@ type ScanRequest struct {
 }
 
 func (cfg *Config) applyDefaults() {
-	if cfg.EscalationBand.Low == 0 {
-		cfg.EscalationBand.Low = 0.1
-	}
 	if cfg.EscalationBand.High == 0 {
 		cfg.EscalationBand.High = 0.8
 	}

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"time"
 	"unicode/utf8"
+
+	"github.com/ravisastryk/secureprompt/internal/textnorm"
 )
 
 // Scanner is the document scanner. It is safe for concurrent use and has zero
@@ -61,7 +63,14 @@ func (s *Scanner) Scan(req ScanRequest) *ScanResult {
 	}
 
 	// ── 3. Sanitize extracted text (removes zero-width chars) ────────────────
+	// JSON and captured tool output often carry these characters as escapes
+	// (a literal \u200B), so the checks below run on the decoded text and the
+	// escaped forms are stripped too. Other escapes stay as they are in
+	// ExtractedText: rewriting them would corrupt JSON and source code.
+	decoded := textnorm.Decode(rawText)
 	sanitized, removedCount := SanitizeText(rawText)
+	sanitized, removedEscapes := textnorm.StripEscapedInvisible(sanitized)
+	removedCount += removedEscapes
 	result.ExtractedText = sanitized
 
 	if removedCount > 0 {
@@ -70,7 +79,7 @@ func (s *Scanner) Scan(req ScanRequest) *ScanResult {
 		if removedCount > 10 {
 			severity = "high"
 		}
-		found, _, sample := DetectZeroWidthInjection(rawText)
+		found, _, sample := DetectZeroWidthInjection(decoded)
 		if found {
 			result.Findings = append(result.Findings, Finding{
 				Type:     "zero_width_injection",
@@ -83,7 +92,7 @@ func (s *Scanner) Scan(req ScanRequest) *ScanResult {
 	}
 
 	// ── 4. RTLO override detection ────────────────────────────────────────────
-	if findings := detectRTLO(rawText); len(findings) > 0 {
+	if findings := detectRTLO(decoded); len(findings) > 0 {
 		result.Findings = append(result.Findings, findings...)
 	}
 
@@ -105,7 +114,7 @@ func (s *Scanner) Scan(req ScanRequest) *ScanResult {
 	// ── 7. Structural injection patterns in extracted text ────────────────────
 	if sanitized != "" {
 		result.Findings = append(result.Findings,
-			scanTextForInjection(sanitized)...)
+			scanBodyForInjection(sanitized, rawText)...)
 	}
 
 	// ── 8. Strip metadata if requested (pre-embedding hook) ──────────────────
@@ -162,6 +171,29 @@ var injectionPatterns = []struct {
 	{regexp.MustCompile(`(?i)--\s*(ignore|disregard|override|system\s+prompt)`), "sql_comment_injection", "high"},
 	// Steganographic hints (base64 within text)
 	{regexp.MustCompile(`[A-Za-z0-9+/]{40,}={0,2}`), "embedded_base64_payload", "medium"},
+}
+
+// scanBodyForInjection scans the sanitized text plus the normalized views of
+// the raw text, so an escaped "\n" or an invisible separator cannot break up a
+// pattern. Findings seen only in a view have no offset in the sanitized text
+// and report -1.
+func scanBodyForInjection(sanitized, rawText string) []Finding {
+	findings := scanTextForInjection(sanitized)
+	seen := make(map[string]bool)
+	for _, f := range findings {
+		seen[f.Type] = true
+	}
+	for _, view := range textnorm.Views(rawText) {
+		for _, f := range scanTextForInjection(view.Text) {
+			if seen[f.Type] {
+				continue
+			}
+			seen[f.Type] = true
+			f.Offset = -1
+			findings = append(findings, f)
+		}
+	}
+	return findings
 }
 
 func scanTextForInjection(text string) []Finding {

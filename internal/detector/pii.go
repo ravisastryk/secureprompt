@@ -12,8 +12,14 @@ type PIIDetector struct{}
 func (d *PIIDetector) Name() string                       { return "pii" }
 func (d *PIIDetector) Category() models.DetectionCategory { return models.CategoryPII }
 
+// Matcher locates the first match in content, returning its byte range or nil.
+// *regexp.Regexp satisfies it, as do rules that need more than a regexp.
+type Matcher interface {
+	FindStringIndex(content string) []int
+}
+
 type piiRule struct {
-	pattern  *regexp.Regexp
+	pattern  Matcher
 	label    string
 	detail   string
 	severity string
@@ -35,7 +41,7 @@ var piiPatterns = []piiRule{
 	{regexp.MustCompile(`\b[A-Z]{2}\d{6}[A-Z]?\b`), "UK_NINO", "UK National Insurance Number detected", "critical"},
 
 	// Phone numbers (lower severity — PII but less sensitive)
-	{regexp.MustCompile(`\+?\d{1,3}[-.\s]?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b`), "PHONE_NUMBER", "Phone number detected", "medium"},
+	{PhoneNumber, "PHONE_NUMBER", "Phone number detected", "medium"},
 
 	// Email in sensitive context
 	{regexp.MustCompile(`(?i)(my|personal|private)\s+email\s*(is|:)\s*[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}`), "EMAIL_PERSONAL", "Personal email shared", "medium"},

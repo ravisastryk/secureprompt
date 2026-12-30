@@ -3,7 +3,7 @@ package semantic
 import "context"
 
 // ScanWithFusion is the integration point the scanner calls. It takes the
-// already-computed rules score and, if in the borderline band, runs semantic
+// already-computed rules score and, if in the escalation band, runs semantic
 // analysis and returns a fused final score plus the semantic Result.
 //
 // The returned Result is never nil. If semantic does not run (disabled, out of
@@ -21,7 +21,7 @@ func ScanWithFusion(ctx context.Context, a *Analyzer, rulesScore float64, req Sc
 	if !a.ShouldEscalate(rulesScore) {
 		reason := "rules score above escalation band (already decisive)"
 		if rulesScore < a.cfg.EscalationBand.Low {
-			reason = "rules score below escalation band (clean)"
+			reason = "rules score below escalation band"
 		}
 		return rulesScore, &Result{Skipped: true, SkipReason: reason}
 	}

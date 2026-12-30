@@ -37,8 +37,9 @@ func (a *Analyzer) Enabled() bool { return a != nil && a.cfg.Enabled }
 // Config returns the resolved configuration (defaults applied).
 func (a *Analyzer) Config() Config { return a.cfg }
 
-// ShouldEscalate reports whether the rules-layer score falls in the borderline
-// band where semantic analysis adds value.
+// ShouldEscalate reports whether the rules-layer score falls in the escalation
+// band. By default that includes 0: a clean rules result is where semantic
+// analysis has the most to add.
 func (a *Analyzer) ShouldEscalate(rulesScore float64) bool {
 	if a == nil || !a.cfg.Enabled {
 		return false
@@ -213,6 +214,8 @@ func (a *Analyzer) runTokenClassification(ctx context.Context, model ModelConfig
 	}
 
 	seen := make(map[string]bool)
+	// HF reports offsets in characters; findings carry byte offsets.
+	byteOffset := runeToByteOffsets(req.Content)
 	findings := make([]Finding, 0, len(items))
 	for _, item := range items {
 		label := item.Label()
@@ -242,11 +245,22 @@ func (a *Analyzer) runTokenClassification(ctx context.Context, model ModelConfig
 			Label:      label,
 			Evidence:   fmt.Sprintf("entity=%s match=%q offset=%d-%d", label, word, item.Start, item.End),
 			ScanMode:   scanMode,
-			Start:      item.Start,
-			End:        item.End,
+			Start:      byteOffset(item.Start),
+			End:        byteOffset(item.End),
 		})
 	}
 	return findings, nil
+}
+
+// runeToByteOffsets returns a function mapping character offsets in s to byte
+// offsets, clamped to the bounds of s.
+func runeToByteOffsets(s string) func(int) int {
+	offsets := make([]int, 0, len(s)+1)
+	for i := range s {
+		offsets = append(offsets, i)
+	}
+	offsets = append(offsets, len(s))
+	return func(n int) int { return offsets[min(max(n, 0), len(offsets)-1)] }
 }
 
 // aggregateScore returns the maximum confidence across all findings.

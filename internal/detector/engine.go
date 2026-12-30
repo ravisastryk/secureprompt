@@ -34,7 +34,8 @@ func NewEngine() *Engine {
 	}
 }
 
-// Scan runs every detector in parallel and returns aggregated findings.
+// Scan runs every detector in parallel over content and its normalized views
+// (see DetectNormalized) and returns aggregated findings.
 func (e *Engine) Scan(content string) []models.Finding {
 	var (
 		mu       sync.Mutex
@@ -46,7 +47,7 @@ func (e *Engine) Scan(content string) []models.Finding {
 		wg.Add(1)
 		go func(det Detector) {
 			defer wg.Done()
-			results := det.Detect(content)
+			results := DetectNormalized(content, det.Detect)
 			if len(results) > 0 {
 				mu.Lock()
 				findings = append(findings, results...)

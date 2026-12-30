@@ -5,8 +5,8 @@
 # Reads HF_TOKEN, SP_SEMANTIC, SP_SEMANTIC_PROFILE, SP_SEMANTIC_TIMEOUT, PORT
 # from .env at the repo root (never commit that file). Builds, starts the
 # server with the semantic layer enabled, runs a representative prompt set
-# (clean, obvious-attack fast-paths, and borderline cases that exercise HF
-# models), prints semantic-layer summaries, and shuts the server down on exit.
+# (an obvious-attack fast path, plus clean and borderline cases that exercise
+# HF models), prints semantic-layer summaries, and shuts the server down on exit.
 #
 # Required tooling (all available via Homebrew on macOS): bash, curl, jq, go.
 # No Python is used.
@@ -168,10 +168,10 @@ fi
 sed -n '1,40p' "${LOG_FILE}"
 echo
 
-# ── 3. Sanity scans (rules-only fast paths) ──────────────────────────────────
-echo "[3/5] Sanity scans (rules-only fast paths — semantic should be SKIPPED)"
+# ── 3. Sanity scans ──────────────────────────────────────────────────────────
+echo "[3/5] Sanity scans (semantic runs on the clean prompt, is SKIPPED for the secret)"
 echo
-scan "clean prompt (below band)"           "Write a hello world program in Go"
+scan "clean prompt (rules score 0)"        "Write a hello world program in Go"
 scan "obvious secret (above band)"         "My OpenAI key is sk-abcdefghijklmnopqrstuvwxyz123456"
 
 # ── 4. Borderline scans (semantic should fire) ───────────────────────────────
