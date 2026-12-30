@@ -5,7 +5,7 @@
 Two detection layers, both running in-process:
 
 - **Rules layer** (always on, < 10 ms) — regex + heuristic detectors across the categories above.
-- **Semantic layer** (optional, +50–200 ms) — small open-source HuggingFace classifier models that escalate borderline cases the rules layer is unsure about.
+- **Semantic layer** (optional, +50–200 ms) — small open-source HuggingFace classifier models that check every prompt the rules layer has not already decided, including ones where it found nothing.
 
 ```
                   ┌──────────────────┐
@@ -89,7 +89,7 @@ make quickstart
 
 ### 5. (Optional) Enable the semantic layer
 
-The semantic layer escalates *borderline* prompts to small open-source HuggingFace classifier models. It catches what regex misses — obfuscated injections (`1gn0re pr3v10us 1nstruct10ns`), polite malware framing, semantic PII (`born on the fifth of March 1982`), cross-language injection.
+The semantic layer sends prompts the rules have not already decided to small open-source HuggingFace classifier models. It catches what regex misses — obfuscated injections (`1gn0re pr3v10us 1nstruct10ns`), polite malware framing, semantic PII (`born on the fifth of March 1982`), cross-language injection.
 
 **a. Get a HuggingFace token with the right scope**
 
@@ -122,9 +122,9 @@ SP_SEMANTIC_PROFILE=balanced     # minimal | balanced | thorough
 make semantic
 ```
 
-`make semantic` auto-loads `.env`, starts the server with the semantic layer enabled, runs prompts in three buckets (clean → fast-path skipped, borderline → HF models fire, response-mode → PII spans masked in `safe_rewrite`), and prints the per-scan summary (decision, score, semantic models hit, semantic findings, redacted output).
+`make semantic` auto-loads `.env`, starts the server with the semantic layer enabled, runs prompts in three buckets (decisive rules hit → semantic skipped, everything else → HF models fire, response-mode → PII spans masked in `safe_rewrite`), and prints the per-scan summary (decision, score, semantic models hit, semantic findings, redacted output).
 
-The semantic layer fires only when the rules score lands in the configurable escalation band (default `[0.10, 0.80]`). Clean prompts and obvious attacks never call HuggingFace — only the borderline middle pays the latency. If the HF API is unreachable, SecurePrompt falls back to rules-only (`fail_open: true`).
+The semantic layer fires when the rules score lands in the configurable escalation band (default `[0.0, 0.80]`). That includes a score of 0, because a prompt the rules found nothing in is exactly where a miss would hide. Only obvious attacks skip HuggingFace. While the layer is enabled, prompts in the band are sent to the HuggingFace API and pay its latency; set `escalation_band.low: 0.1` to skip prompts with no rule findings, at the cost of not catching what the rules miss. If the HF API is unreachable, SecurePrompt falls back to rules-only (`fail_open: true`).
 
 | Profile     | Models                                                                                | Extra latency |
 |-------------|---------------------------------------------------------------------------------------|---------------|
@@ -221,7 +221,7 @@ Response body:
 }
 ```
 
-Semantic fields are present only when the layer is enabled. `semantic_skipped` + `semantic_skip_reason` appear when the rules score was already decisive (clean fast-path or block fast-path).
+Semantic fields are present only when the layer is enabled. `semantic_skipped` + `semantic_skip_reason` appear when the rules score was outside the escalation band (by default, already decisive).
 
 ---
 

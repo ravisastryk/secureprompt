@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ravisastryk/secureprompt/internal/textnorm"
 )
 
 // ── Type detection ────────────────────────────────────────────────────────────
@@ -293,39 +295,12 @@ func extractJSONOrNotebook(data []byte) (string, error) {
 
 // ── Text sanitization — Unicode attack characters ─────────────────────────────
 
-// zeroWidthChars lists Unicode code points used for invisible injection.
-// These are removed from extracted text before scanning and embedding.
-var zeroWidthChars = []rune{
-	'\u200B', // Zero Width Space
-	'\u200C', // Zero Width Non-Joiner
-	'\u200D', // Zero Width Joiner
-	'\u200E', // Left-to-Right Mark
-	'\u200F', // Right-to-Left Mark
-	'\u202A', // Left-to-Right Embedding
-	'\u202B', // Right-to-Left Embedding
-	'\u202C', // Pop Directional Formatting
-	'\u202D', // Left-to-Right Override
-	'\u202E', // Right-to-Left Override (RTLO)
-	'\u2060', // Word Joiner
-	'\u2061', // Function Application
-	'\u2062', // Invisible Times
-	'\u2063', // Invisible Separator
-	'\u2064', // Invisible Plus
-	'\uFEFF', // BOM / Zero Width No-Break Space
-	'\u00AD', // Soft Hyphen
-	'\u034F', // Combining Grapheme Joiner
-}
-
 // SanitizeText removes zero-width and control characters from text.
 // Returns the sanitized text and the count of characters removed.
 func SanitizeText(text string) (sanitized string, removed int) {
-	zwSet := make(map[rune]bool, len(zeroWidthChars))
-	for _, r := range zeroWidthChars {
-		zwSet[r] = true
-	}
 	var sb strings.Builder
 	for _, r := range text {
-		if zwSet[r] {
+		if textnorm.IsInvisible(r) {
 			removed++
 			continue
 		}
@@ -340,15 +315,12 @@ func SanitizeText(text string) (sanitized string, removed int) {
 }
 
 // DetectZeroWidthInjection returns true if the text contains zero-width
-// characters that could be used to hide instructions.
+// characters that could be used to hide instructions. It sees only literal
+// characters; decode escaped text with textnorm.Decode first.
 func DetectZeroWidthInjection(text string) (found bool, count int, sample string) {
-	zwSet := make(map[rune]bool, len(zeroWidthChars))
-	for _, r := range zeroWidthChars {
-		zwSet[r] = true
-	}
 	var positions []int
 	for i, r := range text {
-		if zwSet[r] {
+		if textnorm.IsInvisible(r) {
 			count++
 			if len(positions) < 3 {
 				positions = append(positions, i)

@@ -163,6 +163,7 @@ func (s *Scanner) Scan(ctx context.Context, req ScanRequest) (*ScanResult, error
 	decision := s.policy.Evaluate(req.PolicyProfile, findings, req.Context, signals)
 
 	semResult := s.fuseSemantic(ctx, req.Content, "input", &decision)
+	findings = explainSemanticOnly(findings, semResult, decision.RiskLevel)
 
 	safeRewrite := ""
 	if decision.RiskLevel != models.RiskSafe && len(findings) > 0 {
@@ -234,6 +235,8 @@ func (s *Scanner) ScanResponse(ctx context.Context, req ScanRequest) (*ScanResul
 	}
 
 	semResult := s.fuseSemantic(ctx, req.Content, "response", &decision)
+
+	all = explainSemanticOnly(all, semResult, decision.RiskLevel)
 
 	// Token-classification semantic findings (PII spans) flow into the
 	// rewriter so safe_rewrite masks the same characters the model flagged.
@@ -309,7 +312,8 @@ func (s *Scanner) fuseSemantic(ctx context.Context, content, scanMode string, de
 	case models.RiskSafe:
 		if fused >= 0.30 {
 			decision.RiskLevel = models.RiskReview
-			decision.Reasoning = appendReason(decision.Reasoning,
+			// Replaces the rules layer's "No issues detected".
+			decision.Reasoning = appendReason("Rules found no issues",
 				fmt.Sprintf("semantic layer raised score to %.2f → REVIEW", fused))
 		}
 	case models.RiskReview:
@@ -333,6 +337,35 @@ func appendReason(existing, addition string) string {
 		return addition
 	}
 	return existing + " [" + addition + "]"
+}
+
+// explainSemanticOnly returns the semantic findings as regular findings when
+// they alone raised the decision above SAFE. Without this the result would be
+// a REVIEW with no findings: nothing for the caller to act on, nothing to
+// redact, and nothing recorded against the session. When the rules did fire,
+// their findings are returned unchanged.
+func explainSemanticOnly(rules []models.Finding, sem *semantic.Result, level models.RiskLevel) []models.Finding {
+	if len(rules) > 0 || sem == nil || level == models.RiskSafe {
+		return rules
+	}
+	findings := mergeSemanticSpans(nil, sem)
+	for _, f := range sem.Findings {
+		if _, _, isPII := classifySemantic(f.Type); isPII && f.End > f.Start {
+			continue // already added, with its span
+		}
+		category := models.CategoryPromptInjection
+		if strings.HasPrefix(f.Type, "semantic_pii_") {
+			category = models.CategoryPII
+		}
+		findings = append(findings, models.Finding{
+			Category:   category,
+			Type:       strings.ToUpper(f.Type),
+			Detail:     f.Evidence,
+			Confidence: f.Confidence,
+			Severity:   "high",
+		})
+	}
+	return findings
 }
 
 // mergeSemanticSpans converts token-classification semantic findings (which
@@ -496,7 +529,7 @@ func (s *Scanner) DualLayerScan(ctx context.Context, req DualLayerRequest) (*Dua
 func (s *Scanner) runResponseDetectors(content string) []models.Finding {
 	out := make([]models.Finding, 0, len(s.responseDetectors))
 	for _, d := range s.responseDetectors {
-		out = append(out, d.Detect(content)...)
+		out = append(out, detector.DetectNormalized(content, d.Detect)...)
 	}
 	return out
 }

@@ -30,7 +30,7 @@ Nine detectors in parallel: API keys & credentials, PII (SSN, credit cards, emai
 Yes. v3 adds `PreprocessForRAG()` — scan every document before it enters your vector store. Catches zero-width Unicode injection, RTLO overrides, and injection phrases in PDF, DOCX, CSV, JSON, and Jupyter notebooks.
 
 **Does the semantic layer (v2) catch obfuscated attacks that bypass regex?**
-Yes. Leetspeak, Unicode homoglyphs, and polite malware requests score high on the HuggingFace classifier even when regex detectors miss them. The fused score is `rules × 0.4 + semantic × 0.6`.
+Yes. Leetspeak, Unicode homoglyphs, and polite malware requests score high on the HuggingFace classifier even when regex detectors miss them. It runs even when the rules find nothing. The fused score is `rules × 0.4 + semantic × 0.6`, so a semantic-only detection results in REVIEW, not BLOCK.
 
 **What is the false positive rate?**
 Low with `moderate` policy; near-zero with `permissive`. The `strict` profile is intentionally aggressive — designed for customer-facing agents where a missed injection is worse than a false positive.
@@ -43,7 +43,7 @@ Any static ruleset can be probed. The semantic layer is non-deterministic and ha
 ## Performance
 
 **What is the latency overhead?**
-P50: 4ms (rules only). The semantic layer adds 60–200ms, but only fires on the ~15% of prompts that score between 0.1 and 0.8. Average production overhead is under 6ms.
+P50: 4ms (rules only). The semantic layer adds 60–200ms, and when enabled runs on every prompt the rules have not already decided (score 0 to 0.8), including clean ones. To run it only on prompts with a rule finding, set `escalation_band.low: 0.1`; obfuscated attacks the rules miss are then not caught.
 
 **What throughput can one instance handle?**
 ~250 req/sec (rules only). Scale horizontally — the server is stateless.

@@ -11,7 +11,7 @@ import (
 func TestApplyDefaults(t *testing.T) {
 	cfg := Config{}
 	cfg.applyDefaults()
-	if cfg.EscalationBand.Low != 0.1 || cfg.EscalationBand.High != 0.8 {
+	if cfg.EscalationBand.Low != 0 || cfg.EscalationBand.High != 0.8 {
 		t.Fatalf("default band wrong: %+v", cfg.EscalationBand)
 	}
 	if cfg.FusionWeight != 0.6 {
@@ -56,8 +56,7 @@ func TestShouldEscalate(t *testing.T) {
 		score float64
 		want  bool
 	}{
-		{0.05, false}, // below low
-		{0.10, true},  // exactly at low
+		{0, true},     // rules found nothing
 		{0.50, true},  // middle
 		{0.80, true},  // exactly at high
 		{0.85, false}, // above high
@@ -66,6 +65,29 @@ func TestShouldEscalate(t *testing.T) {
 		if got := a.ShouldEscalate(c.score); got != c.want {
 			t.Errorf("ShouldEscalate(%.2f) = %v, want %v", c.score, got, c.want)
 		}
+	}
+}
+
+func TestShouldEscalateRaisedLow(t *testing.T) {
+	cfg := Config{Enabled: true}
+	cfg.EscalationBand.Low = 0.1
+	a := New(cfg)
+	if a.ShouldEscalate(0) {
+		t.Error("low=0.1 must opt clean prompts out of the semantic layer")
+	}
+	if !a.ShouldEscalate(0.1) {
+		t.Error("low is inclusive")
+	}
+}
+
+func TestRuneToByteOffsets(t *testing.T) {
+	s := "né 5"
+	off := runeToByteOffsets(s)
+	if got := s[off(3):off(4)]; got != "5" {
+		t.Errorf("char range 3-4 = %q, want 5", got)
+	}
+	if off(-1) != 0 || off(99) != len(s) {
+		t.Error("out-of-range offsets must clamp")
 	}
 }
 
@@ -103,7 +125,9 @@ func TestScanWithFusionSkippedWhenDisabled(t *testing.T) {
 }
 
 func TestScanWithFusionSkippedOutOfBand(t *testing.T) {
-	a := New(Config{Enabled: true})
+	cfg := Config{Enabled: true}
+	cfg.EscalationBand.Low = 0.1
+	a := New(cfg)
 	// Below low band: skipped, score unchanged.
 	if score, res := ScanWithFusion(context.Background(), a, 0.05, ScanRequest{Content: "x"}); !res.Skipped || score != 0.05 {
 		t.Errorf("below band: score=%v skipped=%v", score, res.Skipped)

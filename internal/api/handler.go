@@ -165,7 +165,7 @@ func (s *Server) handlePrescan(w http.ResponseWriter, r *http.Request) {
 
 	findings := result.Findings
 	// If no findings, return a single OK finding for clarity (preserved from v1).
-	if len(findings) == 0 {
+	if len(findings) == 0 && result.RiskLevel == models.RiskSafe {
 		findings = []models.Finding{{
 			Category:   models.CategoryOK,
 			Type:       "NONE",
@@ -173,6 +173,8 @@ func (s *Server) handlePrescan(w http.ResponseWriter, r *http.Request) {
 			Confidence: 1.0,
 			Severity:   "none",
 		}}
+	} else if findings == nil {
+		findings = []models.Finding{} // keep the field a JSON array
 	}
 
 	resp := models.PrescanResponse{

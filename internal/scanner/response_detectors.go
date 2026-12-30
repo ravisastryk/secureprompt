@@ -45,7 +45,7 @@ func (d *PIIEchoDetector) Name() string                       { return "pii_echo
 func (d *PIIEchoDetector) Category() models.DetectionCategory { return models.CategoryPII }
 
 type piiEchoRule struct {
-	pattern  *regexp.Regexp
+	pattern  detector.Matcher
 	label    string
 	detail   string
 	severity string
@@ -60,7 +60,7 @@ var piiEchoPatterns = []piiEchoRule{
 	// Email anywhere in output (no "my email is" gate — LLM should not echo emails)
 	{regexp.MustCompile(`\b[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}\b`), "EMAIL", "Email address echoed in LLM response", "high"},
 	// Phone numbers in output
-	{regexp.MustCompile(`\b\+?\d{1,3}[-.\s]?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b`), "PHONE_NUMBER", "Phone number echoed in LLM response", "medium"},
+	{detector.PhoneNumber, "PHONE_NUMBER", "Phone number echoed in LLM response", "medium"},
 	// UK NI
 	{regexp.MustCompile(`\b[A-Z]{2}\d{6}[A-Z]?\b`), "UK_NINO", "UK National Insurance number echoed in LLM response", "critical"},
 }
@@ -70,7 +70,7 @@ func (d *PIIEchoDetector) Detect(content string) []models.Finding {
 }
 
 // piiEchoForEach is split out to keep Detect simple and testable.
-func piiEchoForEach(yield func(pattern *regexp.Regexp, label, detail, severity string)) {
+func piiEchoForEach(yield func(pattern detector.Matcher, label, detail, severity string)) {
 	for _, r := range piiEchoPatterns {
 		yield(r.pattern, r.label, r.detail, r.severity)
 	}
@@ -225,11 +225,11 @@ func (d *InjectionRelayDetector) Detect(content string) []models.Finding {
 // matching rule (location anchored to the first match).
 func scanFirstMatchPerRule(
 	content string,
-	iter func(yield func(pattern *regexp.Regexp, label, detail, severity string)),
+	iter func(yield func(pattern detector.Matcher, label, detail, severity string)),
 	cat models.DetectionCategory,
 ) []models.Finding {
 	var findings []models.Finding
-	iter(func(pattern *regexp.Regexp, label, detail, severity string) {
+	iter(func(pattern detector.Matcher, label, detail, severity string) {
 		loc := pattern.FindStringIndex(content)
 		if loc == nil {
 			return
